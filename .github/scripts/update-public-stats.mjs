@@ -63,9 +63,25 @@ async function uniqueVisitors(since, parameter) {
     ids: counterId, metrics: 'ym:s:users', date1: since, date2: through,
     filters: filter, timezone: '+03:00', accuracy: 'full'
   });
-  const response = await request(url);
+    let response;
+  let body;
+  for (const waitMs of [0, 5000, 15000]) {
+    if (waitMs > 0) {
+      console.warn(`Метрика вернула HTTP 400 (query_error). Повтор через ${waitMs / 1000} с.`);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+
+    response = await request(url);
+    if (response.ok) break;
+
+    body = await response.json().catch(() => null);
+    const retryable = response.status === 400
+      && Array.isArray(body?.errors)
+      && body.errors.some(error => error?.error_type === 'query_error');
+    if (!retryable) break;
+  }
+
   if (!response.ok) {
-    const body = await response.json().catch(() => null);
     const summary = 'Отчёт ' + (parameter || 'посещаемости') + ' — ' + statusText(response, body) + '.';
     if (response.status === 401 || response.status === 403) throw new Error(await accessError(summary));
     throw new Error(summary);
